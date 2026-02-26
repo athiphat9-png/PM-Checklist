@@ -1,0 +1,1893 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบจัดการ PM และแจ้งซ่อม - Fleet Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: #f8fafc;
+        }
+        .hidden-view {
+            display: none !important;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            height: 300px;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+        .radio-custom:checked + label.pass-label {
+            background-color: #22c55e;
+            color: white;
+            border-color: #22c55e;
+        }
+        .radio-custom:checked + label.fail-label {
+            background-color: #ef4444;
+            color: white;
+            border-color: #ef4444;
+        }
+        .type-radio:checked + div {
+            border-color: #2563eb;
+            background-color: #eff6ff;
+        }
+        .type-radio:checked + div .check-icon {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="text-slate-800 flex h-screen overflow-hidden">
+
+    <!-- Sidebar (Desktop) -->
+    <aside class="w-64 bg-slate-900 text-white flex flex-col hidden md:flex shrink-0 shadow-xl z-20">
+        <div class="p-6 border-b border-slate-800">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                <span class="text-2xl">🚛</span> 
+                Fleet<span class="text-blue-400">Care</span>
+            </h1>
+            <p class="text-xs text-slate-400 mt-2">MDVR & GPS Maintenance</p>
+        </div>
+        <nav class="flex-1 p-4 space-y-2">
+            <button onclick="switchView('dashboard')" id="nav-dashboard" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-blue-600 text-white transition-colors text-left font-medium">
+                📊 แดชบอร์ดผู้บริหาร
+            </button>
+            <button onclick="switchView('pm-form')" id="nav-pm-form" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-slate-800 text-slate-300 transition-colors text-left font-medium">
+                📝 ฟอร์มบันทึก PM
+            </button>
+            <button onclick="switchView('tickets')" id="nav-tickets" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-slate-800 text-slate-300 transition-colors text-left font-medium">
+                🛠️ รายการแจ้งซ่อม <span id="nav-badge" class="ml-auto bg-red-500 text-white text-xs py-0.5 px-2 rounded-full hidden">0</span>
+            </button>
+            <button onclick="switchView('planning')" id="nav-planning" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-slate-800 text-slate-300 transition-colors text-left font-medium">
+                📅 แผนงานและนัดหมาย
+            </button>
+            <button onclick="switchView('history')" id="nav-history" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-slate-800 text-slate-300 transition-colors text-left font-medium">
+                📚 ประวัติการทำ PM
+            </button>
+            <button onclick="switchView('settings')" id="nav-settings" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-slate-800 text-slate-300 transition-colors text-left font-medium mt-8 border-t border-slate-700">
+                ⚙️ ฐานข้อมูลรถ (Master)
+            </button>
+        </nav>
+        <div id="connection-status" class="p-4 border-t border-slate-800 text-xs text-amber-500 text-center flex items-center justify-center gap-2">
+            <span class="relative flex h-2 w-2">
+                <span class="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+            </span> 
+            ระบบออฟไลน์ (Local Storage)
+        </div>
+    </aside>
+
+    <!-- Mobile Header -->
+    <div class="md:hidden fixed top-0 left-0 right-0 h-16 bg-slate-900 text-white flex items-center justify-between px-4 z-50 shadow-md">
+        <h1 class="text-lg font-bold flex items-center gap-2">🚛 FleetCare</h1>
+        <select onchange="switchView(this.value)" id="mobile-nav" class="bg-slate-800 text-white text-sm rounded border border-slate-700 px-3 py-1.5 outline-none focus:ring-2 focus:ring-blue-500 max-w-[140px]">
+            <option value="dashboard">📊 แดชบอร์ด</option>
+            <option value="pm-form">📝 ฟอร์ม PM</option>
+            <option value="tickets">🛠️ แจ้งซ่อม</option>
+            <option value="planning">📅 แผนงานและนัดหมาย</option>
+            <option value="history">📚 ประวัติ PM</option>
+            <option value="settings">⚙️ ฐานข้อมูลรถ</option>
+        </select>
+    </div>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex flex-col h-screen overflow-y-auto mt-16 md:mt-0 relative w-full bg-slate-50">
+        
+        <!-- Top Bar Filter -->
+        <div class="bg-white border-b border-slate-200 px-4 sm:px-8 py-3 flex justify-between items-center sticky top-0 z-10 shadow-sm">
+            <h2 class="text-lg font-semibold text-slate-800 hidden sm:block" id="topbar-title">ภาพรวมระบบยานพาหนะ</h2>
+            <div class="flex items-center gap-3 w-full sm:w-auto">
+                <label class="text-sm font-medium text-slate-600 shrink-0">📍 กรองข้อมูลตามหน่วยงาน:</label>
+                <select id="global-dept-filter" onchange="updateGlobalFilter(this.value)" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50 flex-1 min-w-[150px]">
+                    <option value="all">🏢 ทั้งหมด (All Departments)</option>
+                    <!-- Injected via JS -->
+                </select>
+            </div>
+        </div>
+
+        <!-- Toast Notification -->
+        <div id="toast" class="fixed top-20 right-4 bg-slate-800 text-white px-6 py-3 rounded-lg shadow-2xl transform transition-transform duration-300 translate-x-full z-50 flex items-center gap-3 border-l-4 border-green-500" style="z-index: 9999;">
+            <span id="toast-icon">✅</span> 
+            <span id="toast-message" class="font-medium">บันทึกข้อมูลสำเร็จ</span>
+        </div>
+
+        <div class="p-4 sm:p-6 lg:p-8 w-full max-w-7xl mx-auto">
+            
+            <!-- 1. Dashboard View -->
+            <div id="view-dashboard" class="space-y-6">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-800">สรุปภาพรวมการบำรุงรักษา</h2>
+                        <p class="text-slate-500 text-sm mt-1" id="dashboard-subtitle">แสดงข้อมูลของทุกหน่วยงาน</p>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <button onclick="exportDashboardCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium shadow transition-colors flex items-center gap-2 shrink-0">
+                            <span>📥</span> Export ข้อมูล PM
+                        </button>
+                        <button onclick="clearData()" class="text-xs text-red-500 hover:text-red-700 underline">ลบข้อมูลทั้งหมด</button>
+                    </div>
+                </div>
+                <!-- KPI Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-slate-500 text-sm font-medium mb-1">การทำ PM ทั้งหมด (ครั้ง)</p>
+                                <p class="text-3xl font-bold text-slate-800" id="kpi-total-pm">0</p>
+                            </div>
+                            <div class="bg-blue-100 p-3 rounded-xl text-blue-600 text-xl">📋</div>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-slate-500 text-sm font-medium mb-1">สภาพสมบูรณ์ (Pass)</p>
+                                <p class="text-3xl font-bold text-green-600" id="kpi-pass">0</p>
+                            </div>
+                            <div class="bg-green-100 p-3 rounded-xl text-green-600 text-xl">✅</div>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-slate-500 text-sm font-medium mb-1">พบปัญหา (Fail/Tickets)</p>
+                                <p class="text-3xl font-bold text-red-600" id="kpi-fail">0</p>
+                            </div>
+                            <div class="bg-red-100 p-3 rounded-xl text-red-600 text-xl">⚠️</div>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-slate-500 text-sm font-medium mb-1">ซ่อมเสร็จสิ้น (Resolved)</p>
+                                <p class="text-3xl font-bold text-indigo-600" id="kpi-resolved">0</p>
+                            </div>
+                            <div class="bg-indigo-100 p-3 rounded-xl text-indigo-600 text-xl">🔧</div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Charts -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <h3 class="text-lg font-bold text-slate-800 mb-4">สัดส่วนสถานะงานแจ้งซ่อม</h3>
+                        <div class="chart-container flex justify-center items-center h-64">
+                            <canvas id="ticketStatusChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <h3 class="text-lg font-bold text-slate-800 mb-4">อัตราการพบปัญหา (แยกตามประเภท Check)</h3>
+                        <div class="chart-container h-64">
+                            <canvas id="pmIssuesChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. PM Form View -->
+            <div id="view-pm-form" class="space-y-6 hidden-view">
+                <div class="mb-6 border-b border-slate-200 pb-4">
+                    <h2 class="text-2xl font-bold text-slate-800">ฟอร์มบันทึกการบำรุงรักษา (PM Checklist)</h2>
+                    <p class="text-slate-500 mt-1">เลือกประเภทการตรวจ (Online/Onsite) จากนั้นเลือกหน่วยงาน และรถที่ต้องการตรวจ</p>
+                </div>
+
+                <form id="pmForm" class="space-y-6" onsubmit="handlePMSubmit(event)">
+                    
+                    <!-- 1. PM Type Selector -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <label class="relative cursor-pointer">
+                            <input type="radio" name="pmType" value="online" class="peer sr-only type-radio" checked onchange="togglePmType('online')">
+                            <div class="p-5 rounded-2xl border-2 border-slate-200 bg-white hover:bg-slate-50 transition-all flex items-center gap-4">
+                                <div class="text-3xl">💻</div>
+                                <div class="flex-1">
+                                    <h3 class="font-bold text-slate-800 text-lg">ตรวจสอบออนไลน์ (IT)</h3>
+                                    <p class="text-sm text-slate-500">ตรวจสอบสถานะผ่านระบบ Web/Server</p>
+                                </div>
+                                <div class="check-icon opacity-0 text-blue-600 text-xl transition-opacity">✔</div>
+                            </div>
+                        </label>
+                        <label class="relative cursor-pointer">
+                            <input type="radio" name="pmType" value="onsite" class="peer sr-only type-radio" onchange="togglePmType('onsite')">
+                            <div class="p-5 rounded-2xl border-2 border-slate-200 bg-white hover:bg-slate-50 transition-all flex items-center gap-4">
+                                <div class="text-3xl">👷</div>
+                                <div class="flex-1">
+                                    <h3 class="font-bold text-slate-800 text-lg">ตรวจสอบหน้างาน (ช่าง)</h3>
+                                    <p class="text-sm text-slate-500">ตรวจสอบสภาพฮาร์ดแวร์จริงที่ตัวรถ</p>
+                                </div>
+                                <div class="check-icon opacity-0 text-blue-600 text-xl transition-opacity">✔</div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <!-- 2. Vehicle Info -->
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                            <span class="bg-blue-100 text-blue-600 p-1 rounded">1</span> ข้อมูลรถและผู้ตรวจ
+                        </h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                            <div class="lg:col-span-2">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">หน่วยงาน / สัญญา *</label>
+                                <select id="departmentSelect" onchange="filterVehiclesByDept()" required class="w-full rounded-lg border-slate-300 border p-2.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white">
+                                    <option value="">-- กรุณาเลือกหน่วยงาน --</option>
+                                    <!-- Injected via JS -->
+                                </select>
+                            </div>
+                            <div class="lg:col-span-2">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">ทะเบียนรถ *</label>
+                                <input type="text" id="vehicleId" list="vehicle-list" oninput="showVehicleDetails()" required autocomplete="off" class="w-full rounded-lg border-slate-300 border p-2.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none disabled:bg-slate-100 disabled:cursor-not-allowed" placeholder="กรุณาเลือกหน่วยงานก่อน" disabled>
+                                <datalist id="vehicle-list"></datalist>
+                            </div>
+                            <div class="lg:col-span-2">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">วันที่ดำเนินการ *</label>
+                                <input type="date" id="pmDate" required class="w-full rounded-lg border-slate-300 border p-2.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                            </div>
+                            <div class="lg:col-span-2">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">ชื่อผู้ตรวจ *</label>
+                                <input type="text" id="inspectorName" required class="w-full rounded-lg border-slate-300 border p-2.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="ชื่อ-นามสกุล">
+                            </div>
+                        </div>
+
+                        <!-- Equipment Details Box -->
+                        <div id="equipmentDetails" class="mt-6 p-5 bg-blue-50 rounded-xl border border-blue-200 hidden transition-all duration-300">
+                            <h4 class="text-sm font-bold text-blue-800 mb-3 flex items-center gap-2">
+                                📦 ข้อมูลจำเพาะของรถและอุปกรณ์
+                            </h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-3 gap-x-6 text-sm text-slate-700">
+                                <div><span class="font-semibold text-slate-900">ทะเบียนรถ:</span> <span id="eq-plate" class="text-blue-700 font-bold">-</span></div>
+                                <div><span class="font-semibold text-slate-900">รหัสรถ:</span> <span id="eq-fleet-id" class="text-blue-700">-</span></div>
+                                <div><span class="font-semibold text-slate-900">ยี่ห้อ / ประเภท:</span> <span id="eq-brand" class="text-blue-700">-</span></div>
+                                <div><span class="font-semibold text-slate-900">รุ่นอุปกรณ์:</span> <span id="eq-model" class="text-blue-700">-</span></div>
+                                <div><span class="font-semibold text-slate-900">หมายเลขเครื่อง (ID):</span> <span id="eq-blackbox" class="text-blue-700">-</span></div>
+                                <div><span class="font-semibold text-slate-900">หมายเลขซิม:</span> <span id="eq-sim" class="text-blue-700">-</span></div>
+                                <div><span class="font-semibold text-slate-900">จำนวนกล้อง:</span> <span id="eq-cam" class="text-blue-700">-</span> ตัว</div>
+                                <div class="sm:col-span-2 lg:col-span-2 leading-relaxed"><span class="font-semibold text-slate-900">อุปกรณ์เสริม (Options):</span> <span id="eq-option" class="text-blue-700">-</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. Online Check (IT) -->
+                    <div id="section-online" class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 transition-all">
+                        <div class="flex justify-between items-center mb-4 border-b border-slate-100 pb-4">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                <span class="bg-blue-100 text-blue-600 p-1 rounded">2</span> รายการตรวจสอบออนไลน์ (Remote Check)
+                            </h3>
+                            <span class="text-xs text-blue-600 bg-blue-50 px-2 py-1 rounded font-bold border border-blue-100">สำหรับทีม IT</span>
+                        </div>
+                        <div class="space-y-4" id="online-checklist-container">
+                            <div class="p-6 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+                                🔍 กรุณาเลือกทะเบียนรถ เพื่อดึงรายการตรวจสอบตามออปชันของรถ
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 4. Onsite Check (Technician) -->
+                    <div id="section-onsite" class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 hidden transition-all">
+                        <div class="flex justify-between items-center mb-4 border-b border-slate-100 pb-4">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                <span class="bg-blue-100 text-blue-600 p-1 rounded">2</span> รายการตรวจสอบหน้างาน (Physical Check)
+                            </h3>
+                            <span class="text-xs text-amber-600 bg-amber-50 px-2 py-1 rounded font-bold border border-amber-100">สำหรับช่างเทคนิค</span>
+                        </div>
+                        <div class="space-y-4" id="onsite-checklist-container">
+                            <div class="p-6 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+                                🔍 กรุณาเลือกทะเบียนรถ เพื่อดึงรายการตรวจสอบตามออปชันของรถ
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Image Upload (Onsite Only) -->
+                    <div id="section-image-upload" class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 hidden transition-all">
+                        <div class="flex justify-between items-center mb-4 border-b border-slate-100 pb-4">
+                            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                <span class="bg-blue-100 text-blue-600 p-1 rounded">📸</span> รูปภาพตรวจสอบหน้างาน
+                            </h3>
+                            <span class="text-xs text-slate-500 bg-slate-100 px-2 py-1 rounded font-medium border border-slate-200">สูงสุด 10 รูป</span>
+                        </div>
+                        
+                        <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4 mb-4">
+                            <label class="bg-white hover:bg-slate-50 text-slate-700 px-5 py-2.5 rounded-lg cursor-pointer border border-slate-300 shadow-sm font-medium text-sm transition-colors flex items-center gap-2">
+                                <span>+</span> แนบรูปถ่าย
+                                <input type="file" id="pmImages" accept="image/*" multiple class="hidden" onchange="handleImageSelect(event)">
+                            </label>
+                            <span id="image-count" class="text-sm font-semibold text-slate-500">0 / 10 รูป (ระบบจะบีบอัดขนาดไฟล์อัตโนมัติ)</span>
+                        </div>
+                        
+                        <div id="image-preview-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+                            <!-- Injected via JS -->
+                        </div>
+                    </div>
+
+                    <!-- Note & Submit -->
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                        <label class="block text-sm font-medium text-slate-700 mb-2">หมายเหตุเพิ่มเติม (ถ้ามี)</label>
+                        <textarea id="pmNote" rows="3" class="w-full rounded-lg border-slate-300 border p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="ระบุรายละเอียดเพิ่มเติม..."></textarea>
+                        
+                        <div class="mt-6 flex flex-col md:flex-row items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-200 gap-4">
+                            <div class="text-sm text-slate-700">
+                                💡 <strong id="dynamic-submit-hint">ระบบอัตโนมัติ: หาก IT ตรวจพบ "Fail" ระบบจะสร้างใบแจ้งซ่อม (Ticket) เพื่อให้ช่างเข้าตรวจหน้างานต่อไป</strong>
+                            </div>
+                            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-8 rounded-lg shadow transition-colors shrink-0 w-full md:w-auto">
+                                บันทึกผลตรวจ
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- 3. Ticket Management View -->
+            <div id="view-tickets" class="space-y-6 hidden-view">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b border-slate-200 pb-4">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-800">กระดานแจ้งซ่อม (Ticket Management)</h2>
+                        <p class="text-slate-500 mt-1" id="tickets-subtitle">รายการอุปกรณ์ที่พบความผิดปกติจากรอบตรวจออนไลน์</p>
+                    </div>
+                    <button onclick="exportTicketsCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium shadow transition-colors flex items-center gap-2 shrink-0">
+                        <span>📥</span> Export CSV
+                    </button>
+                </div>
+
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse min-w-[900px]">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-sm text-slate-600">
+                                    <th class="p-4 font-medium">รหัสแจ้งซ่อม</th>
+                                    <th class="p-4 font-medium">วันที่</th>
+                                    <th class="p-4 font-medium">หน่วยงาน</th>
+                                    <th class="p-4 font-medium">ทะเบียนรถ</th>
+                                    <th class="p-4 font-medium">รายการปัญหาที่พบ (จาก IT)</th>
+                                    <th class="p-4 font-medium text-center">สถานะ</th>
+                                    <th class="p-4 font-medium text-center">การจัดการโดยช่าง</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tickets-table-body" class="divide-y divide-slate-100 text-sm text-slate-700">
+                                <!-- Injected via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <!-- Empty State -->
+                    <div id="tickets-empty" class="p-12 text-center hidden">
+                        <div class="text-4xl mb-3">🎉</div>
+                        <h3 class="text-lg font-bold text-slate-800">ไม่มีงานค้างซ่อม</h3>
+                        <p class="text-slate-500 mt-1">ระบบยานพาหนะในหน่วยงานนี้อยู่ในสภาพสมบูรณ์</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Planning View -->
+            <div id="view-planning" class="space-y-6 hidden-view">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b border-slate-200 pb-4">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-800">ตารางแผนงานและนัดหมาย (Appointments)</h2>
+                        <p class="text-slate-500 mt-1" id="planning-subtitle">วางแผนและดูตารางการเข้าหน้างานของช่างเทคนิค</p>
+                    </div>
+                    <button onclick="toggleAppointmentForm()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium shadow transition-colors flex items-center gap-2 shrink-0">
+                        <span>➕</span> เพิ่มนัดหมายใหม่
+                    </button>
+                </div>
+
+                <!-- Add Appointment Form -->
+                <div id="appointment-form-container" class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 hidden mb-6 transition-all">
+                    <h3 class="text-lg font-bold text-slate-800 mb-4 border-b border-slate-100 pb-2">แบบฟอร์มเพิ่มการนัดหมาย</h3>
+                    <form id="appointmentForm" onsubmit="handleAppointmentSubmit(event)" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">วันที่นัดหมาย *</label>
+                            <input type="date" id="aptDate" required class="w-full rounded-lg border-slate-300 border p-2 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">เวลา (โดยประมาณ) *</label>
+                            <input type="time" id="aptTime" required class="w-full rounded-lg border-slate-300 border p-2 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">หน่วยงาน / สาขา *</label>
+                            <select id="aptDepartment" required class="w-full rounded-lg border-slate-300 border p-2 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50">
+                                 <!-- Injected via JS -->
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">ทะเบียนรถ (ถ้ามี)</label>
+                            <input type="text" id="aptVehicleId" class="w-full rounded-lg border-slate-300 border p-2 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50" placeholder="เช่น 61-1234 หรือ ระบุว่า 'หลายคัน'">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">ชื่อช่างเทคนิค *</label>
+                            <input type="text" id="aptTechnician" required class="w-full rounded-lg border-slate-300 border p-2 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50" placeholder="ระบุชื่อช่างที่จะเข้าหน้างาน">
+                        </div>
+                        <div class="md:col-span-2 lg:col-span-3">
+                            <label class="block text-sm font-medium text-slate-700 mb-1">รายละเอียดงาน *</label>
+                            <input type="text" id="aptDescription" required class="w-full rounded-lg border-slate-300 border p-2 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50" placeholder="เช่น เปลี่ยนกล้องหน้า, ตรวจเช็คตามรอบ PM 10 คัน...">
+                        </div>
+                        <div class="md:col-span-2 lg:col-span-3 flex justify-end gap-2 mt-2">
+                            <button type="button" onclick="toggleAppointmentForm()" class="px-5 py-2.5 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-100 font-medium transition-colors">ยกเลิก</button>
+                            <button type="submit" class="px-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors">บันทึกนัดหมาย</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Appointments List -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse min-w-[900px]">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-sm text-slate-600">
+                                    <th class="p-4 font-medium">วันเวลาที่นัดหมาย</th>
+                                    <th class="p-4 font-medium">หน่วยงาน</th>
+                                    <th class="p-4 font-medium">ทะเบียนรถ</th>
+                                    <th class="p-4 font-medium">รายละเอียดงาน</th>
+                                    <th class="p-4 font-medium">ช่างที่รับผิดชอบ</th>
+                                    <th class="p-4 font-medium text-center">สถานะ</th>
+                                    <th class="p-4 font-medium text-center">จัดการ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="appointments-table-body" class="divide-y divide-slate-100 text-sm text-slate-700">
+                                <!-- Injected via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <!-- Empty State -->
+                    <div id="appointments-empty" class="p-12 text-center hidden">
+                        <div class="text-4xl mb-3">📅</div>
+                        <h3 class="text-lg font-bold text-slate-800">ไม่มีรายการนัดหมาย</h3>
+                        <p class="text-slate-500 mt-1">ยังไม่มีการวางแผนงานในระบบสำหรับหน่วยงานนี้</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. History View -->
+            <div id="view-history" class="space-y-6 hidden-view">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b border-slate-200 pb-4">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-800">ประวัติการบำรุงรักษา (PM History)</h2>
+                        <p class="text-slate-500 mt-1" id="history-subtitle">ข้อมูลการตรวจเช็คย้อนหลังทั้งหมด</p>
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0">
+                        <button onclick="printHistory()" class="bg-stone-600 hover:bg-stone-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium shadow transition-colors flex items-center gap-2">
+                            <span>🖨️</span> พิมพ์ / PDF
+                        </button>
+                        <button onclick="exportDashboardCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium shadow transition-colors flex items-center gap-2">
+                            <span>📥</span> Export CSV
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse min-w-[900px]">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-sm text-slate-600">
+                                    <th class="p-4 font-medium">วันที่</th>
+                                    <th class="p-4 font-medium">ประเภท</th>
+                                    <th class="p-4 font-medium">หน่วยงาน</th>
+                                    <th class="p-4 font-medium">ทะเบียนรถ</th>
+                                    <th class="p-4 font-medium">ผู้ตรวจ</th>
+                                    <th class="p-4 font-medium">ผลประเมิน</th>
+                                    <th class="p-4 font-medium">หมายเหตุ</th>
+                                    <th class="p-4 font-medium text-center">รูปหน้างาน</th>
+                                </tr>
+                            </thead>
+                            <tbody id="history-table-body" class="divide-y divide-slate-100 text-sm text-slate-700">
+                                <!-- Injected via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <!-- Empty State -->
+                    <div id="history-empty" class="p-12 text-center hidden">
+                        <div class="text-4xl mb-3">📭</div>
+                        <h3 class="text-lg font-bold text-slate-800">ยังไม่มีประวัติการทำ PM</h3>
+                        <p class="text-slate-500 mt-1">เริ่มต้นกรอกฟอร์ม PM เพื่อบันทึกข้อมูล</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. Settings / Master Data View -->
+            <div id="view-settings" class="space-y-6 hidden-view">
+                <div class="mb-6 border-b border-slate-200 pb-4">
+                    <h2 class="text-2xl font-bold text-slate-800">ฐานข้อมูลรถและหน่วยงาน (Master Data)</h2>
+                    <p class="text-slate-500 mt-1">เชื่อมต่อฐานข้อมูลของคุณผ่าน Google Sheets หรือ อัปโหลดไฟล์ <code>.csv</code></p>
+                </div>
+
+                <!-- NEW: Apps Script Database Connection -->
+                <div class="bg-indigo-50 p-6 rounded-2xl shadow-sm border border-indigo-200 mb-6">
+                    <h3 class="text-lg font-bold text-indigo-900 mb-2 flex items-center gap-2">
+                        <span>💾</span> เชื่อมต่อฐานข้อมูลออนไลน์ (เก็บประวัติลง Google Sheets)
+                    </h3>
+                    <p class="text-sm text-indigo-700 mb-4">
+                        ให้ทุกครั้งที่คุณกดบันทึก ข้อมูลประวัติ PM, ใบแจ้งซ่อม และการนัดหมาย จะถูกส่งไปบันทึกใน Google Sheets ของคุณอัตโนมัติ
+                    </p>
+                    <div class="flex flex-col sm:flex-row gap-4">
+                        <input type="text" id="appsScriptUrl" class="flex-1 rounded-lg border-indigo-300 border p-2.5 focus:ring-2 focus:ring-indigo-500 outline-none text-sm" placeholder="วางลิงก์ Web App URL (Apps Script) ที่นี่...">
+                        <button type="button" onclick="saveAppsScriptUrl()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg text-sm font-medium shadow transition-colors shrink-0 whitespace-nowrap">
+                            🔗 เชื่อมต่อระบบ
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Google Sheets Sync Option -->
+                <div class="bg-blue-50 p-6 rounded-2xl shadow-sm border border-blue-200 mb-6">
+                    <h3 class="text-lg font-bold text-blue-900 mb-2 flex items-center gap-2">
+                        <span>☁️</span> ซิงค์ข้อมูลจาก Google Sheets (ออนไลน์)
+                    </h3>
+                    <p class="text-sm text-blue-700 mb-4">
+                        วิธีทำ: เปิด Google Sheets ของคุณ > เลือก <strong>ไฟล์ (File)</strong> > <strong>แชร์ (Share)</strong> > <strong>เผยแพร่ทางเว็บ (Publish to web)</strong> > เลือกเป็น <strong>CSV</strong> > นำลิงก์มาวางด้านล่าง
+                    </p>
+                    <div class="flex flex-col sm:flex-row gap-4">
+                        <input type="text" id="googleSheetUrl" class="flex-1 rounded-lg border-blue-300 border p-2.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm" placeholder="วางลิงก์ Published CSV ที่นี่...">
+                        <button type="button" id="btnSyncGoogle" onclick="window.syncFromGoogleSheets()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg text-sm font-medium shadow transition-colors shrink-0 whitespace-nowrap">
+                            🔄 ดึงข้อมูล
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-4 mb-6">
+                    <hr class="flex-1 border-slate-300">
+                    <span class="text-slate-400 text-sm font-medium">หรือ อัปโหลดไฟล์แบบออฟไลน์</span>
+                    <hr class="flex-1 border-slate-300">
+                </div>
+
+                <!-- Manual Upload Option -->
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="text-lg font-bold text-slate-800 mb-4">อัปโหลดไฟล์ Master Data (.csv)</h3>
+                    <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                        <input type="file" id="csvFileInput" accept=".csv" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200">
+                        <button type="button" onclick="processCSV()" class="bg-slate-700 hover:bg-slate-800 text-white px-6 py-2 rounded-lg text-sm font-medium shadow transition-colors shrink-0">
+                            📥 อัปเดตฐานข้อมูล
+                        </button>
+                        <button type="button" onclick="clearMasterData()" class="bg-red-500 hover:bg-red-600 text-white px-6 py-2 rounded-lg text-sm font-medium shadow transition-colors shrink-0">
+                            🗑️ ล้างฐานข้อมูล
+                        </button>
+                    </div>
+                    
+                    <div class="mt-6 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                        <p class="text-sm font-medium text-slate-700">สถานะฐานข้อมูลปัจจุบัน:</p>
+                        <p class="text-sm text-slate-600 mt-1" id="master-data-status">ยังไม่มีข้อมูล โปรดเชื่อมต่อ Sheet หรืออัปโหลดไฟล์ CSV</p>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden mt-6">
+                    <div class="p-4 border-b border-slate-200 bg-slate-50">
+                        <h3 class="font-bold text-slate-800">ตัวอย่างรถในระบบ (Preview)</h3>
+                    </div>
+                    <div class="overflow-x-auto max-h-96">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-white border-b border-slate-200 text-sm text-slate-600 sticky top-0">
+                                    <th class="p-3 font-medium">ลำดับ</th>
+                                    <th class="p-3 font-medium">ทะเบียนรถ</th>
+                                    <th class="p-3 font-medium">รหัสรถ (ID)</th>
+                                    <th class="p-3 font-medium">หน่วยงาน / สัญญา</th>
+                                </tr>
+                            </thead>
+                            <tbody id="master-data-table" class="divide-y divide-slate-100 text-sm text-slate-700">
+                                <!-- Injected via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Image Modal -->
+            <div id="imageModal" class="fixed inset-0 bg-slate-900/80 z-[100] hidden flex items-center justify-center p-4">
+                <div class="bg-white rounded-2xl max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+                    <div class="p-5 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+                        <h3 class="text-lg font-bold text-slate-800">📸 รูปภาพตรวจสอบหน้างาน</h3>
+                        <button onclick="closeImageModal()" class="text-slate-400 hover:text-red-500 text-2xl font-bold leading-none">&times;</button>
+                    </div>
+                    <div id="modal-image-grid" class="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 bg-slate-100 flex-1">
+                        <!-- Injected via JS -->
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- JS Logic - Core UI & Local Storage -->
+    <script>
+        // --- EXPOSE FUNCTIONS ---
+        window.clearMasterData = clearMasterData;
+        window.processCSV = processCSV;
+        window.saveAppsScriptUrl = saveAppsScriptUrl;
+
+        // --- SAFE PARSE TO PREVENT CRASHES ---
+        function safeJSONParse(key, fallback) {
+            try {
+                const item = localStorage.getItem(key);
+                return item ? JSON.parse(item) : fallback;
+            } catch (e) {
+                console.warn(`ล้างข้อมูลขยะที่ทำให้ระบบรวนใน ${key}`);
+                localStorage.removeItem(key);
+                return fallback;
+            }
+        }
+
+        // --- GLOBAL VARIABLES ---
+        window.currentOnlineChecklist = [];
+        window.currentOnsiteChecklist = [];
+
+        window.pmHistory = safeJSONParse('fleet_pm_history', []);
+        window.tickets = safeJSONParse('fleet_tickets', []);
+        window.appointments = safeJSONParse('fleet_appointments', []);
+        window.vehiclesMaster = safeJSONParse('fleet_vehicles_master', []);
+        
+        window.currentDeptFilter = 'all';
+        window.currentPmType = 'online';
+        window.charts = {};
+        window.uploadedImages = [];
+
+        // --- INITIALIZATION ---
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('pmDate').valueAsDate = new Date();
+            
+            const savedSheetUrl = localStorage.getItem('fleet_sheet_url');
+            if(savedSheetUrl) {
+                document.getElementById('googleSheetUrl').value = savedSheetUrl;
+            }
+
+            const asUrl = localStorage.getItem('fleet_apps_script_url');
+            if(asUrl) {
+                document.getElementById('appsScriptUrl').value = asUrl;
+                checkConnectionStatus(true);
+                syncCloudData();
+            } else {
+                checkConnectionStatus(false);
+            }
+
+            populateMasterData();
+            updateDashboard();
+            renderTickets();
+            renderAppointments();
+            renderHistory();
+            togglePmType('online'); 
+        });
+
+        // --- CLEAR MASTER DATA LOGIC ---
+        function clearMasterData() {
+            if(confirm('คุณแน่ใจหรือไม่ว่าต้องการลบข้อมูลฐานข้อมูลรถ (Master Data) ทั้งหมด?')) {
+                // Clear from Local Storage
+                localStorage.removeItem('fleet_vehicles_master');
+                localStorage.removeItem('fleet_sheet_url');
+                
+                // Clear variables
+                window.vehiclesMaster = [];
+                
+                // Clear inputs
+                const urlInput = document.getElementById('googleSheetUrl');
+                if (urlInput) urlInput.value = '';
+                
+                const fileInput = document.getElementById('csvFileInput');
+                if (fileInput) fileInput.value = '';
+
+                // Update UI
+                populateMasterData();
+                filterVehiclesByDept();
+                showToast('ล้างฐานข้อมูลรถเรียบร้อย', 'success');
+            }
+        }
+
+        // --- UI & TOGGLE LOGIC ---
+        function switchView(viewId) {
+            ['view-dashboard', 'view-pm-form', 'view-tickets', 'view-planning', 'view-history', 'view-settings'].forEach(id => {
+                document.getElementById(id).classList.add('hidden-view');
+            });
+            document.getElementById(`view-${viewId}`).classList.remove('hidden-view');
+
+            ['nav-dashboard', 'nav-pm-form', 'nav-tickets', 'nav-planning', 'nav-history', 'nav-settings'].forEach(id => {
+                const el = document.getElementById(id);
+                if(el) {
+                    if(id === `nav-${viewId}`) {
+                        el.classList.add('bg-blue-600', 'text-white');
+                        el.classList.remove('hover:bg-slate-800', 'text-slate-300');
+                    } else {
+                        el.classList.remove('bg-blue-600', 'text-white');
+                        el.classList.add('hover:bg-slate-800', 'text-slate-300');
+                    }
+                }
+            });
+
+            document.getElementById('mobile-nav').value = viewId;
+            if(viewId === 'dashboard') updateDashboard();
+        }
+
+        function togglePmType(type) {
+            window.currentPmType = type;
+            const onlineSec = document.getElementById('section-online');
+            const onsiteSec = document.getElementById('section-onsite');
+            const hint = document.getElementById('dynamic-submit-hint');
+
+            if (type === 'online') {
+                onlineSec.classList.remove('hidden');
+                onsiteSec.classList.add('hidden');
+                document.getElementById('section-image-upload').classList.add('hidden');
+                hint.innerText = 'ระบบอัตโนมัติ: หาก IT ตรวจพบ "Fail" ระบบจะสร้างใบแจ้งซ่อม (Ticket) เพื่อให้ช่างเข้าตรวจหน้างานต่อไป';
+                
+                onlineSec.querySelectorAll('input[type="radio"]').forEach(el => el.disabled = false);
+                onlineSec.querySelectorAll('input[type="radio"]').forEach(el => el.disabled = true);
+            } else {
+                onlineSec.classList.add('hidden');
+                onsiteSec.classList.remove('hidden');
+                document.getElementById('section-image-upload').classList.remove('hidden');
+                hint.innerText = 'ระบบอัตโนมัติ: หากช่างเทคนิคตรวจเช็คหน้างานผ่าน (Pass) ระบบจะนำไป "ปิดงานแจ้งซ่อม" คันนี้ให้อัตโนมัติ';
+                
+                onlineSec.querySelectorAll('input[type="radio"]').forEach(el => el.disabled = true);
+                onlineSec.querySelectorAll('input[type="radio"]').forEach(el => el.disabled = false);
+            }
+        }
+
+        // --- CSV PARSING LOGIC ---
+        function parseDataset(data) {
+            let parsedVehicles = [];
+            const checkFlag = (val) => {
+                if (val === undefined || val === null) return false;
+                const str = String(val).trim().toLowerCase();
+                if (str === 'มี' || str === 'yes' || str === 'true' || str === 'y') return true;
+                const num = parseFloat(str);
+                return !isNaN(num) && num > 0;
+            };
+
+            const getVal = (row, possibleKeys) => {
+                for (let key of possibleKeys) {
+                    const foundKey = Object.keys(row).find(k => k.trim().toLowerCase() === key.toLowerCase());
+                    if (foundKey && row[foundKey] !== undefined && row[foundKey] !== '') {
+                        return row[foundKey];
+                    }
+                }
+                return '';
+            };
+
+            data.forEach(row => {
+                const vName = getVal(row, ['ชื่อรถ', 'name', 'id', 'รหัสรถ']);
+                const vPlate = getVal(row, ['ทะเบียน', 'truck', 'plate', 'ทะเบียนรถ']);
+                const vDept = getVal(row, ['หน่วยงาน', 'department', 'dept']);
+                const vContract = getVal(row, ['สัญญา', 'contract']);
+                
+                let deptContract = vDept;
+                if (vContract && vContract !== '-' && vContract !== vDept) {
+                    deptContract += ` (${vContract})`;
+                } else if (!vDept && vContract) {
+                    deptContract = vContract;
+                } else if (!vDept && !vContract) {
+                    deptContract = 'ไม่ระบุหน่วยงาน/สัญญา';
+                }
+                
+                const boxModel = getVal(row, ['รุ่นกล่อง', 'model']) || '-';
+                const options = getVal(row, ['Option', 'options', 'ออปชั่น']) || '-';
+                const camCount = parseInt(getVal(row, ['จำนวนกล้อง (ตัว)', 'จำนวนกล้อง', 'cameras'])) || 0;
+                const vBrand = getVal(row, ['ยี่ห้อรถ', 'ยี่ห้อ', 'brand']) || '-';
+                const vType = getVal(row, ['ประเภทรถ', 'ประเภท', 'type']) || '-';
+                const blackbox = getVal(row, ['blackbox', 'กล่อง']) || '-';
+                const sim = getVal(row, ['sim', 'ซิม', 'เบอร์ซิม']) || '-';
+
+                const optStr = options.toLowerCase();
+                
+                const hasCardReader = checkFlag(getVal(row, ['เครื่องอ่านบัตร'])) || optStr.includes('อ่านบัตร');
+                const hasOil = checkFlag(getVal(row, ['OIL', 'เซ็นเซอร์น้ำมัน'])) || optStr.includes('oil') || optStr.includes('น้ำมัน');
+                const hasPTO = checkFlag(getVal(row, ['PTO ลม', 'PTO'])) || optStr.includes('pto');
+                const hasMotor = checkFlag(getVal(row, ['Motor', 'มอเตอร์'])) || optStr.includes('motor');
+                const hasGeoFence = checkFlag(getVal(row, ['ชุดควบคุม Geo-fence', 'Geo-fence'])) || optStr.includes('geo');
+                const hasSecBySec = checkFlag(getVal(row, ['Sec by Sec', 'secbysec'])) || optStr.includes('sec by sec');
+                const hasAntiTamper = checkFlag(getVal(row, ['กล่องเก็บอุปกรณ์ป้องกันการทุจริตสำหรับรถขนน้ำมัน', 'กล่องกันทุจริต', 'ทุจริต'])) || optStr.includes('กันทุจริต') || optStr.includes('ทุจริต');
+                const hasPanic = checkFlag(getVal(row, ['ชุดสวิทซ์ฉุกเฉิน', 'panic'])) || optStr.includes('ฉุกเฉิน') || optStr.includes('sos') || optStr.includes('panic');
+                const hasIntercom = checkFlag(getVal(row, ['Intercom', 'อินเตอร์คอม'])) || optStr.includes('intercom');
+                const hasMonitor = checkFlag(getVal(row, ['Monitor', 'หน้าจอ'])) || optStr.includes('monitor');
+                const hasHAHD = checkFlag(getVal(row, ['HA', 'HD', 'HA/HD', 'DMS'])) || optStr.includes('ha') || optStr.includes('hd') || optStr.includes('dms');
+                const hasCanbus = checkFlag(getVal(row, ['Canbus', 'แคนบัส'])) || optStr.includes('canbus');
+                
+                const hasDMS = checkFlag(getVal(row, ['กล้อง DMS 720P', 'กล้อง DMS'])) || optStr.includes('dms');
+                const hasADAS = checkFlag(getVal(row, ['กล้องหน้ารถ 1080P Type L', 'กล้องหน้ารถ 1080P Type L (ADAS)', 'กล้องหน้ารถ 1080P Type L(ADAS)', 'ADAS'])) || optStr.includes('adas') || optStr.includes('type l');
+                const hasCam0001Lux = checkFlag(getVal(row, ['กล้องหน้ารถ 0.001 Lux', '0.001 Lux'])) || optStr.includes('0.001');
+                const hasCamOutdoor = checkFlag(getVal(row, ['กล้องอินฟราเรด 1080P แบบ Outdoor', 'กล้องอินฟราเรด Outdoor', 'กล้องอินฟราเรด 1080P', 'Outdoor'])) || optStr.includes('outdoor');
+                const hasCamDome = checkFlag(getVal(row, ['กล้องโดมอินฟราเรด indoor', 'กล้องโดมอินฟราเรด Indoor', 'กล้อง Dome Indoor 1080P', 'กล้องอินฟราเรด 1080P แบบ Indoor', 'Indoor'])) || optStr.includes('dome') || optStr.includes('indoor');
+
+                if (vName || vPlate) {
+                    parsedVehicles.push({ 
+                        name: vName || '-',             
+                        plate: vPlate || vName || '-',  
+                        department: deptContract,
+                        boxModel: boxModel,
+                        options: options,
+                        cameraCount: camCount,
+                        brand: vBrand,
+                        type: vType,
+                        blackbox: blackbox,
+                        sim: sim,
+                        hasCardReader, hasOil, hasPTO, hasMotor, hasGeoFence, 
+                        hasSecBySec, hasAntiTamper, hasPanic, hasIntercom, 
+                        hasMonitor, hasHAHD, hasCanbus,
+                        hasDMS, hasADAS, hasCam0001Lux, hasCamOutdoor, hasCamDome
+                    });
+                }
+            });
+            return parsedVehicles;
+        }
+
+        // --- FETCH FROM GOOGLE SHEETS (Bulletproof Multi-Proxy Version) ---
+        window.syncFromGoogleSheets = async function() {
+            const btn = document.getElementById('btnSyncGoogle');
+            const urlInputEl = document.getElementById('googleSheetUrl');
+            
+            if(!urlInputEl) return;
+            const urlInput = urlInputEl.value.trim();
+            
+            if(!urlInput) {
+                showToast('กรุณาระบุลิงก์ Google Sheets แบบ CSV', 'error');
+                return;
+            }
+
+            if(!urlInput.toLowerCase().includes('csv') && !urlInput.toLowerCase().includes('pub')) {
+                console.warn('ลิงก์อาจไม่ใช่รูปแบบที่ถูกต้อง');
+            }
+
+            showToast('กำลังเชื่อมต่อข้อมูล... อาจใช้เวลา 3-10 วินาที', 'success');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '⏳ กำลังซิงค์...';
+            }
+
+            // ระบบช่องทางสำรอง 3 ระดับ เพื่อทะลุการบล็อกของเบราว์เซอร์
+            const fetchStrategies = [
+                { name: "Direct", url: urlInput },
+                { name: "Proxy 1", url: "https://corsproxy.io/?url=" + encodeURIComponent(urlInput) },
+                { name: "Proxy 2", url: "https://api.allorigins.win/raw?url=" + encodeURIComponent(urlInput) }
+            ];
+
+            let success = false;
+            let isAuthError = false;
+
+            for (let strategy of fetchStrategies) {
+                if (success) break;
+                console.log(`Trying to fetch via: ${strategy.name}`);
+                
+                try {
+                    const response = await fetch(strategy.url, { cache: "no-store" });
+                    
+                    if (!response.ok) throw new Error(`HTTP Error ${response.status}`);
+                    const text = await response.text();
+                    
+                    // ตรวจสอบหน้าล็อคอิน (กรณีลิงก์ติดสิทธิ์องค์กร จะเด้งไปหน้า HTML แทน CSV)
+                    if (text.trim().toLowerCase().startsWith('<!doctype html>') || text.toLowerCase().includes('<html')) {
+                        isAuthError = true;
+                        throw new Error("HTML_DETECTED");
+                    }
+                    
+                    // แปลงข้อความ CSV เป็น Object ทันทีที่โหลดสำเร็จ
+                    Papa.parse(text, {
+                        header: true,
+                        skipEmptyLines: true,
+                        transformHeader: function(h) { return h.trim().replace(/^\uFEFF/, ''); },
+                        complete: function(results) {
+                            success = true;
+                            window._handleParseSuccess(results, urlInput, btn);
+                        }
+                    });
+                    
+                } catch (err) {
+                    console.warn(`[${strategy.name}] failed:`, err.message);
+                }
+            }
+
+            // หากลองครบทุกช่องทางแล้วยังไม่ได้
+            if (!success) {
+                if (isAuthError) {
+                    window._handleParseFail(new Error("Auth"), btn, "ไฟล์ติดสิทธิ์ส่วนบุคคล โปรดตั้งค่าการแชร์เป็น 'ทุกคนที่มีลิงก์'");
+                } else {
+                    window._handleParseFail(new Error("Network"), btn, "เชื่อมต่อล้มเหลว (อาจถูกบล็อกโดยอินเทอร์เน็ตบริษัท หรือเซิร์ฟเวอร์ปลายทางไม่ตอบสนอง)");
+                }
+            }
+        };
+
+        window._handleParseSuccess = function(results, urlInput, btn) {
+            if (btn) { btn.disabled = false; btn.innerHTML = '🔄 ดึงข้อมูล'; }
+            try {
+                const parsedVehicles = parseDataset(results.data);
+                if (parsedVehicles.length > 0) {
+                    window.vehiclesMaster = parsedVehicles;
+                    localStorage.setItem('fleet_vehicles_master', JSON.stringify(vehiclesMaster));
+                    localStorage.setItem('fleet_sheet_url', urlInput);
+                    populateMasterData();
+                    if (!document.getElementById('view-pm-form').classList.contains('hidden-view')) {
+                        filterVehiclesByDept();
+                    }
+                    showToast(`อัปเดตสำเร็จ! พบรถทั้งหมด ${vehiclesMaster.length} คัน`, 'success');
+                } else {
+                    showToast('เชื่อมต่อได้ แต่ไม่พบข้อมูลรถ (คอลัมน์อาจไม่ตรง)', 'error');
+                }
+            } catch(e) {
+                console.error("Parsing extraction error: ", e);
+                showToast('ข้อมูลมีรูปแบบผิดปกติ ไม่สามารถจัดเรียงได้', 'error');
+            }
+        };
+
+        window._handleParseFail = function(err, btn, customMsg) {
+            if (btn) { btn.disabled = false; btn.innerHTML = '🔄 ดึงข้อมูล'; }
+            showToast(customMsg || 'เกิดข้อผิดพลาดในการดึงข้อมูล', 'error');
+        };
+
+        function processCSV() {
+            const fileInput = document.getElementById('csvFileInput');
+            if (!fileInput.files.length) {
+                showToast('กรุณาเลือกไฟล์ CSV ก่อนดำเนินการ', 'error');
+                return;
+            }
+
+            Papa.parse(fileInput.files[0], {
+                header: true,
+                skipEmptyLines: true,
+                transformHeader: function(h) {
+                    return h.trim().replace(/^\uFEFF/, '');
+                },
+                complete: function(results) {
+                    const parsedVehicles = parseDataset(results.data);
+                    if (parsedVehicles.length > 0) {
+                        window.vehiclesMaster = parsedVehicles;
+                        localStorage.setItem('fleet_vehicles_master', JSON.stringify(vehiclesMaster));
+                        populateMasterData();
+                        showToast(`อัปเดตข้อมูลไฟล์ Local สำเร็จ ${vehiclesMaster.length} คัน`, 'success');
+                    } else {
+                        showToast('เชื่อมต่อไฟล์สำเร็จ แต่หาข้อมูล "ชื่อรถ" หรือ "ทะเบียน" ไม่พบ', 'error');
+                    }
+                },
+                error: function(err) {
+                    showToast('เกิดข้อผิดพลาดในการอ่านไฟล์', 'error');
+                }
+            });
+        }
+
+        // --- POPULATE & FILTER LOGIC ---
+        function populateMasterData() {
+            const statusEl = document.getElementById('master-data-status');
+            const tbody = document.getElementById('master-data-table');
+            
+            if (vehiclesMaster.length > 0) {
+                statusEl.innerHTML = `✅ มีข้อมูลรถในระบบทั้งหมด <strong>${vehiclesMaster.length}</strong> คัน`;
+                tbody.innerHTML = vehiclesMaster.slice(0, 100).map((v, i) => `
+                    <tr>
+                        <td class="p-3">${i+1}</td>
+                        <td class="p-3 font-bold text-blue-700">${v.plate}</td>
+                        <td class="p-3 font-medium text-slate-900">${v.name}</td>
+                        <td class="p-3"><span class="bg-blue-50 text-blue-700 px-2 py-1 rounded text-xs border border-blue-100">${v.department}</span></td>
+                    </tr>
+                `).join('') + (vehiclesMaster.length > 100 ? `<tr><td colspan="4" class="p-3 text-center text-slate-500 text-xs">... แสดงเฉพาะ 100 รายการแรก ...</td></tr>` : '');
+            } else {
+                statusEl.innerText = "ยังไม่มีข้อมูล โปรดเชื่อมต่อ Sheet หรืออัปโหลดไฟล์ CSV";
+                tbody.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-slate-500">ไม่มีข้อมูล</td></tr>`;
+            }
+
+            const uniqueDepts = [...new Set(vehiclesMaster.map(v => v.department).filter(Boolean))].sort();
+            const filterEl = document.getElementById('global-dept-filter');
+            filterEl.innerHTML = `<option value="all">🏢 ทั้งหมด (All Departments)</option>` + 
+                uniqueDepts.map(d => `<option value="${d}">${d}</option>`).join('');
+                
+            const deptSelect = document.getElementById('departmentSelect');
+            if(deptSelect) {
+                deptSelect.innerHTML = `<option value="">-- กรุณาเลือกหน่วยงาน / สัญญา --</option>` + 
+                    uniqueDepts.map(d => `<option value="${d}">${d}</option>`).join('');
+            }
+
+            const aptSelect = document.getElementById('aptDepartment');
+            if(aptSelect) {
+                aptSelect.innerHTML = `<option value="">-- กรุณาเลือกหน่วยงาน --</option>` + 
+                    uniqueDepts.map(d => `<option value="${d}">${d}</option>`).join('');
+            }
+                
+            if(uniqueDepts.includes(window.currentDeptFilter)) {
+                filterEl.value = window.currentDeptFilter;
+            } else {
+                window.currentDeptFilter = 'all';
+                filterEl.value = 'all';
+            }
+        }
+
+        function filterVehiclesByDept() {
+            const dept = document.getElementById('departmentSelect').value;
+            const vehicleInput = document.getElementById('vehicleId');
+            const dl = document.getElementById('vehicle-list');
+            const eqDiv = document.getElementById('equipmentDetails');
+            
+            vehicleInput.value = '';
+            eqDiv.classList.add('hidden');
+            
+            updateChecklistsForVehicle(null);
+
+            if (dept) {
+                vehicleInput.disabled = false;
+                vehicleInput.placeholder = "พิมพ์หรือเลือกทะเบียนรถ";
+                const filteredVehicles = vehiclesMaster.filter(v => v.department === dept);
+                dl.innerHTML = filteredVehicles.map(v => `<option value="${v.plate}">รหัส: ${v.name}</option>`).join('');
+            } else {
+                vehicleInput.disabled = true;
+                vehicleInput.placeholder = "กรุณาเลือกหน่วยงานก่อน";
+                dl.innerHTML = '';
+            }
+        }
+
+        function showVehicleDetails() {
+            const inputVal = document.getElementById('vehicleId').value;
+            const deptVal = document.getElementById('departmentSelect').value;
+            
+            const found = vehiclesMaster.find(v => (v.plate === inputVal || v.name === inputVal) && v.department === deptVal);
+            const eqDiv = document.getElementById('equipmentDetails');
+            
+            if (found) {
+                document.getElementById('eq-plate').innerText = found.plate || '-';
+                document.getElementById('eq-fleet-id').innerText = found.name || '-';
+                document.getElementById('eq-brand').innerText = `${found.brand || '-'} / ${found.type || '-'}`;
+                document.getElementById('eq-model').innerText = found.boxModel || '-';
+                document.getElementById('eq-blackbox').innerText = found.blackbox || '-';
+                document.getElementById('eq-sim').innerText = found.sim || '-';
+                document.getElementById('eq-cam').innerText = found.cameraCount || '0';
+                document.getElementById('eq-option').innerText = found.options || '-';
+                eqDiv.classList.remove('hidden');
+                
+                updateChecklistsForVehicle(found);
+            } else {
+                eqDiv.classList.add('hidden');
+                updateChecklistsForVehicle(null);
+            }
+        }
+
+        // --- CHECKLIST GENERATION ---
+        function updateChecklistsForVehicle(vehicle) {
+            const onlineContainer = document.getElementById('online-checklist-container');
+            const onsiteContainer = document.getElementById('onsite-checklist-container');
+
+            if (!vehicle) {
+                window.currentOnlineChecklist = [];
+                window.currentOnsiteChecklist = [];
+                const emptyHTML = `<div class="p-6 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-300">🔍 กรุณาเลือกทะเบียนรถ เพื่อดึงรายการตรวจสอบตามออปชันของรถ</div>`;
+                onlineContainer.innerHTML = emptyHTML;
+                onsiteContainer.innerHTML = emptyHTML;
+                return;
+            }
+
+            let onlineItems = [];
+            let onsiteItems = [];
+            let olCounter = 1;
+            let osCounter = 1;
+
+            onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ระบบรวมศูนย์ (Server)`, desc: "• อุปกรณ์ Online • ไม่มี Offline เกิน SLA • ส่งข้อมูลครบทุก Module • ไม่มี Packet Loss ผิดปกติ • Firmware เป็น Version ล่าสุด" });
+
+            if (vehicle.hasCanbus) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ข้อมูล Canbus`, desc: "• อ่านค่าความเร็วตรงกับหน้าปัด • อ่านรอบเครื่องได้ • อ่านสัญญาณเบรก • ไม่มีค่า Null/ขาดช่วง • ไม่มี Error Code" });
+            } else {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ความถูกต้องของพิกัด GPS`, desc: "• ตำแหน่งบนแผนที่ตรงความจริง ไม่ค้างข้ามวัน" });
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. การเปรียบเทียบความเร็ว`, desc: "• ความเร็วที่รถ กับ ความเร็วบนเว็บสัมพันธ์กัน" });
+            }
+
+            if (vehicle.hasSecBySec) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ข้อมูล Sec by Sec`, desc: "• ตรวจสอบข้อมูลรายวินาทีต่อเนื่อง • ทดสอบเบรก/ไฟเลี้ยว/ปัดน้ำฝน/ไฟหน้า เปลี่ยนสถานะทันที • ไม่มีช่วงข้อมูลขาด (Data Gap)" });
+            }
+
+            if (vehicle.department && vehicle.department.toUpperCase().includes('BFPL')) {
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. จุดเชื่อมต่อแบตเตอรี่ (เฉพาะ BFPL)`, desc: "• มีการพันฟิวส์และแปะวอย (Void Sticker) ป้องกันการงัดแงะเรียบร้อย" });
+            }
+
+            if (vehicle.hasAntiTamper) {
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. กล่องเก็บอุปกรณ์ป้องกันการทุจริตสำหรับรถขนน้ำมัน`, desc: "• สภาพกล่องไม่มีรอยงัดแงะ • ซีล/กุญแจอยู่ครบ • น็อตยึดแน่น • ไม่มีความชื้นภายใน • สายไฟจัดระเบียบ ไม่หลวม • ไม่มีร่องรอยตัดต่อสาย" });
+            }
+
+            if (vehicle.hasCardReader) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ข้อมูลเครื่องอ่านบัตร`, desc: "• บันทึก Driver ID เข้า Server • ไม่มี Delay การอ่านบัตร" });
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. เครื่องอ่านบัตร (Physical)`, desc: "• อ่านบัตรได้ปกติ • ไม่มี Error บนหน้าจอ • สายสัญญาณไม่หลวม" });
+            }
+
+            if (vehicle.hasGeoFence) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ระบบ Geo-fence`, desc: "• ทดสอบเข้า–ออกพื้นที่แล้วมี Alert • แจ้งเตือนตรงพิกัดจริง • ไม่มี Delay เกิน SLA" });
+            }
+
+            if (vehicle.hasPanic) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. สวิทซ์ฉุกเฉิน (สัญญาณแจ้งเตือน)`, desc: "• กดแล้วมีสัญญาณเข้า Control Center • แจ้งเตือนแบบ Real-time" });
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. สวิทซ์ฉุกเฉิน (Physical)`, desc: "• ปุ่มไม่ค้าง/ไม่จม" });
+            }
+
+            if (vehicle.hasCardReader) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. Driver (ระบบระบุตัวตน)`, desc: "• แสดงชื่อคนขับถูกต้อง • ผูกข้อมูลกับเที่ยววิ่งได้ • ไม่มีข้อมูล Missing" });
+            }
+
+            if (vehicle.hasHAHD) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. แจ้งเตือนพฤติกรรม (HA / HD)`, desc: "• ทดสอบเร่งแรงแล้วระบบบันทึก • ทดสอบเบรกแรงแล้วระบบแจ้ง • ค่าความไวอยู่ในมาตรฐาน" });
+            }
+
+            if (vehicle.hasOil) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ข้อมูลระดับน้ำมัน (OIL)`, desc: "• ค่าในระบบตรงกับระดับจริง • ไม่มีกราฟกระโดดผิดปกติ • ไม่มีสัญญาณขาดหาย" });
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. เซ็นเซอร์น้ำมัน (OIL Sensor)`, desc: "• ตรวจสอบสาย Probe แน่นหนา ค่าไฟส่งปกติ" });
+            }
+
+            if (vehicle.hasPTO) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. การทำงานของ PTO ลม`, desc: "• เปิด PTO แล้วระบบบันทึก • เวลาทำงานตรงกับเหตุการณ์จริง • ไม่มีค่า Delay" });
+            }
+
+            if (vehicle.hasMotor) {
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. Motor (มอเตอร์สั่นเบาะ)`, desc: "• เมื่อ DMS แจ้งเตือน Motor สั่นทันที • ไม่มีเสียงผิดปกติ • ระดับแรงสั่นปกติ • สายไฟไม่หลวม" });
+            }
+
+            if (vehicle.hasDMS) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ระบบกล้อง DMS`, desc: "• ตรวจจับง่วงหลับได้ • ตรวจจับละสายตาได้ • ตรวจจับใช้มือถือได้ • ภาพกลางคืนชัด • ไม่มีภาพค้าง" });
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. ฮาร์ดแวร์กล้อง DMS`, desc: "• ไม่มี Error Calibration • มุมกล้องส่องตรงใบหน้าคนขับ" });
+            }
+
+            if (vehicle.hasADAS) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. กล้องหน้ารถ 1080P Type L (ADAS)`, desc: "• ภาพชัด 1080P • เตือนออกนอกเลนได้ • เตือนชนด้านหน้าได้" });
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. ฮาร์ดแวร์กล้อง ADAS`, desc: "• ไม่มี Error Calibration • มุมกล้องตรงแนวถนน" });
+            }
+
+            const camsCount = parseInt(vehicle.cameraCount) || 0;
+            if (camsCount > 0) {
+                for (let i = 1; i <= camsCount; i++) {
+                    onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ระบบภาพกล้อง CH${i}`, desc: `• ภาพชัด ไม่มีเส้นรบกวน • กลางคืนเห็นชัด (IR ทำงาน) • ไม่มีภาพกระพริบ • ไม่มีภาพค้าง • บันทึกย้อนหลังได้ • วันเวลาในภาพตรง` });
+                    onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. เลนส์และสายสัญญาณกล้อง CH${i}`, desc: `• สายสัญญาณแน่น • เลนส์ไม่แตก/ไม่ขุ่น` });
+                }
+                
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. การบันทึกบน Server (Recording & Data Gap)`, desc: "• กล้องทุกตัวมี Recording ต่อเนื่อง • ไม่มีช่วงเวลาภาพหาย (Data Gap) • วัน–เวลาถูกต้องตรงกับเวลาจริง" });
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ระยะเวลาเก็บข้อมูลย้อนหลัง (Server Retention)`, desc: "• ตรวจสอบย้อนหลังได้ครบตาม SLA (สุ่มเปิดวันที่ย้อนหลัง) • ไม่มีไฟล์เสีย / เปิดไม่ได้" });
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. การ Sync ข้อมูลระหว่างรถกับ Server`, desc: "• เมื่อรถ Online มีการ Upload Clip เข้า Server • Event Video (DMS/ADAS/SOS) ถูกส่งครบไม่ตกหล่น" });
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. การบันทึกบน SD Card / HDD (ผ่าน GK Server)`, desc: "• ตรวจสอบความจุและสถานะ SD Card ผ่าน GK Server • ไม่มี Error 'Card Corrupt' หรือ Memory Full • บันทึกแบบ Loop ทำงาน" });
+
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. การบันทึกบนรถ (Local Retention & Settings)`, desc: `• บันทึกย้อนหลังได้ระยะเวลาเหมาะสมกับความจุ • ทดสอบถอดอ่านไฟล์ได้ ไม่มีไฟล์เสีย • FPS/Resolution ตรงตามตั้งค่า` });
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. สุขภาพหน่วยความจำ (Storage Health)`, desc: "• ตรวจสอบสภาพ SD Card/HDD ของจริง • ไม่มี Bad Sector • อายุการใช้งานไม่เกิน 80% Cycle • Firmware ล่าสุด" });
+            }
+
+            if (vehicle.hasCam0001Lux) {
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. กล้องหน้ารถ 0.001 Lux`, desc: "• ทดสอบในที่แสงน้อยยังเห็นชัด" });
+            }
+            if (vehicle.hasCamOutdoor) {
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. กล้อง IR Outdoor`, desc: "• กันน้ำแน่น • ไม่มีฝ้าในเลนส์" });
+            }
+            if (vehicle.hasCamDome) {
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. กล้อง Dome Indoor`, desc: "• ยึดแน่นไม่สั่น • มุมภาพครอบคลุมพื้นที่" });
+            }
+
+            if (vehicle.hasIntercom) {
+                onlineItems.push({ id: `ol_${olCounter++}`, title: `${olCounter-1}. ระบบเสียง Intercom`, desc: "• เสียงชัด 2 ทาง • ไม่มีเสียงซ่า • ไม่มี Delay" });
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. ฮาร์ดแวร์ Intercom`, desc: "• ทดสอบกดปุ่มคุยกับศูนย์ควบคุมได้" });
+            }
+
+            if (vehicle.hasMonitor) {
+                onsiteItems.push({ id: `os_${osCounter++}`, title: `${osCounter-1}. หน้าจอ Monitor`, desc: "• แสดงภาพครบทุกกล้อง • ไม่มีจอดับ • ปุ่มควบคุมใช้งานได้" });
+            }
+
+            window.currentOnlineChecklist = onlineItems;
+            window.currentOnsiteChecklist = onsiteItems;
+
+            const createItemHTML = (item) => `
+                <div class="flex flex-col p-4 bg-slate-50 rounded-xl border border-slate-100 hover:border-blue-200 transition-colors gap-3">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div class="flex-1">
+                            <p class="font-semibold text-slate-800">${item.title}</p>
+                            <p class="text-xs text-slate-500 mt-1.5 leading-relaxed font-medium">${item.desc}</p>
+                        </div>
+                        <div class="flex items-center gap-3 shrink-0">
+                            <div class="relative">
+                                <input type="radio" name="${item.id}" id="${item.id}_pass" value="pass" class="peer sr-only radio-custom" required onchange="toggleItemNote('${item.id}', 'pass')" ${window.currentPmType === 'onsite' && item.id.startsWith('ol') ? 'disabled' : ''} ${window.currentPmType === 'online' && item.id.startsWith('os') ? 'disabled' : ''}>
+                                <label for="${item.id}_pass" class="pass-label cursor-pointer px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-600 hover:bg-slate-100 transition-all shadow-sm">
+                                    ✅ Pass
+                                </label>
+                            </div>
+                            <div class="relative">
+                                <input type="radio" name="${item.id}" id="${item.id}_fail" value="fail" class="peer sr-only radio-custom" required onchange="toggleItemNote('${item.id}', 'fail')" ${window.currentPmType === 'onsite' && item.id.startsWith('ol') ? 'disabled' : ''} ${window.currentPmType === 'online' && item.id.startsWith('os') ? 'disabled' : ''}>
+                                <label for="${item.id}_fail" class="fail-label cursor-pointer px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-600 hover:bg-slate-100 transition-all shadow-sm">
+                                    ❌ Fail
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="note_container_${item.id}" class="hidden w-full mt-2 transition-all">
+                        <input type="text" id="note_${item.id}" class="w-full text-sm border border-red-300 rounded-lg p-2.5 focus:ring-2 focus:ring-red-500 outline-none bg-red-50 text-red-800 placeholder-red-300" placeholder="ระบุสาเหตุที่ไม่ผ่าน หรืออาการที่พบ (เช่น กล้องมืด, สายขาด)...">
+                    </div>
+                </div>
+            `;
+
+            onlineContainer.innerHTML = currentOnlineChecklist.map(createItemHTML).join('');
+            onsiteContainer.innerHTML = currentOnsiteChecklist.map(createItemHTML).join('');
+        }
+
+        function toggleItemNote(itemId, status) {
+            const container = document.getElementById(`note_container_${itemId}`);
+            const input = document.getElementById(`note_${itemId}`);
+            if (!container || !input) return;
+            if (status === 'fail') {
+                container.classList.remove('hidden');
+                input.focus();
+            } else {
+                container.classList.add('hidden');
+                input.value = '';
+            }
+        }
+
+        // --- FILTER LOGIC ---
+        function updateGlobalFilter(dept) {
+            window.currentDeptFilter = dept;
+            const deptText = dept === 'all' ? 'ทุกหน่วยงาน' : `หน่วยงาน: ${dept}`;
+            document.getElementById('dashboard-subtitle').innerText = `แสดงข้อมูลของ ${deptText}`;
+            document.getElementById('tickets-subtitle').innerText = `รายการอุปกรณ์ที่พบความผิดปกติ (${deptText})`;
+            document.getElementById('planning-subtitle').innerText = `วางแผนและดูตารางการเข้าหน้างาน (${deptText})`;
+            document.getElementById('history-subtitle').innerText = `ข้อมูลการตรวจเช็คย้อนหลังทั้งหมด (${deptText})`;
+
+            updateDashboard();
+            renderTickets();
+            renderAppointments();
+            renderHistory();
+        }
+
+        function getFilteredPM() {
+            if(window.currentDeptFilter === 'all') return pmHistory;
+            return pmHistory.filter(pm => pm.department === window.currentDeptFilter);
+        }
+
+        function getFilteredTickets() {
+            if(window.currentDeptFilter === 'all') return tickets;
+            return tickets.filter(t => t.department === window.currentDeptFilter);
+        }
+
+        function getFilteredAppointments() {
+            if(window.currentDeptFilter === 'all') return appointments;
+            return appointments.filter(a => a.department === window.currentDeptFilter);
+        }
+
+        // --- JUMP TO ONSITE PM ---
+        function jumpToOnsitePM(dept, vehicleId) {
+            switchView('pm-form');
+            document.querySelector('input[name="pmType"][value="onsite"]').checked = true;
+            togglePmType('onsite');
+            const deptSelect = document.getElementById('departmentSelect');
+            deptSelect.value = dept;
+            filterVehiclesByDept();
+            const vehicleInput = document.getElementById('vehicleId');
+            vehicleInput.value = vehicleId;
+            showVehicleDetails(); 
+            showToast('สลับเข้าสู่โหมด "ตรวจหน้างาน" สำหรับช่างเทคนิคเรียบร้อย', 'success');
+        }
+
+        // --- SUBMISSION LOGIC ---
+        function handlePMSubmit(e) {
+            e.preventDefault();
+
+            const vehicleId = document.getElementById('vehicleId').value;
+            const department = document.getElementById('departmentSelect').value || 'ไม่ระบุ';
+            const pmDate = document.getElementById('pmDate').value;
+            const inspector = document.getElementById('inspectorName').value;
+            const note = document.getElementById('pmNote').value;
+            
+            let failures = [];
+            let itemsToCheck = window.currentPmType === 'online' ? window.currentOnlineChecklist : window.currentOnsiteChecklist;
+
+            if (itemsToCheck.length === 0) {
+                showToast('ไม่สามารถบันทึกได้ กรุณาเลือกรถที่มีข้อมูลอุปกรณ์', 'error');
+                return;
+            }
+
+            itemsToCheck.forEach(item => {
+                const radio = document.querySelector(`input[name="${item.id}"]:checked`);
+                if(radio && radio.value === 'fail') {
+                    const noteInput = document.getElementById(`note_${item.id}`);
+                    const itemNote = noteInput ? noteInput.value.trim() : '';
+                    failures.push({ title: item.title, note: itemNote });
+                }
+            });
+
+            const overallStatus = failures.length === 0 ? 'Pass' : 'Fail';
+            const typeLabel = window.currentPmType === 'online' ? 'Online' : 'Onsite';
+            const formattedFailures = failures.map(f => f.title + (f.note ? ` (หมายเหตุ: ${f.note})` : ''));
+
+            const pmRecord = {
+                id: 'PM-' + Date.now().toString().slice(-6),
+                type: typeLabel,
+                date: pmDate,
+                vehicleId,
+                department,
+                inspector,
+                status: overallStatus,
+                note,
+                failedItems: formattedFailures,
+                images: window.currentPmType === 'onsite' ? [...window.uploadedImages] : []
+            };
+
+            // บันทึก PM ลง Local
+            window.pmHistory.unshift(pmRecord);
+            localStorage.setItem('fleet_pm_history', JSON.stringify(window.pmHistory));
+
+            // โยนขึ้นคลาวด์ Google Sheets
+            if (window.cloudHooks && window.cloudHooks.savePM) window.cloudHooks.savePM(pmRecord);
+
+            if (window.currentPmType === 'online') {
+                if (failures.length > 0) {
+                    const ticketId = 'TK-' + Math.floor(Math.random() * 100000);
+                    const ticket = {
+                        id: ticketId, date: pmDate, vehicleId, department,
+                        issues: formattedFailures, source: pmRecord.id, status: 'Open'
+                    };
+                    
+                    window.tickets.unshift(ticket);
+                    localStorage.setItem('fleet_tickets', JSON.stringify(window.tickets));
+                    if (window.cloudHooks && window.cloudHooks.saveTicket) window.cloudHooks.saveTicket(ticket);
+                    
+                    showToast(`บันทึก Online PM เเละเปิดงานซ่อมเรียบร้อย`, 'error');
+                } else {
+                    showToast('บันทึกผล Online PM สมบูรณ์ (Pass)', 'success');
+                }
+            } else if (window.currentPmType === 'onsite') {
+                if (overallStatus === 'Pass') {
+                    let closedCount = 0;
+                    for (let t of window.tickets) {
+                        if (t.vehicleId === vehicleId && t.status !== 'Resolved') {
+                            t.status = 'Resolved';
+                            closedCount++;
+                            if (window.cloudHooks && window.cloudHooks.saveTicket) window.cloudHooks.saveTicket(t);
+                        }
+                    }
+                    localStorage.setItem('fleet_tickets', JSON.stringify(window.tickets));
+                    
+                    if (closedCount > 0) {
+                        showToast(`บันทึก Onsite PM และปิดงานแจ้งซ่อมที่ค้างอยู่ ${closedCount} รายการ`, 'success');
+                    } else {
+                        showToast('บันทึกผล Onsite PM สมบูรณ์ (Pass)', 'success');
+                    }
+                } else {
+                    showToast('บันทึกผล Onsite PM (ยังคงมีรายการชำรุด)', 'error');
+                }
+            }
+
+            // รีเซ็ตหน้าจอ
+            document.getElementById('pmForm').reset();
+            document.getElementById('pmDate').valueAsDate = new Date();
+            const deptSelect = document.getElementById('departmentSelect');
+            const vehicleInput = document.getElementById('vehicleId');
+            const eqDiv = document.getElementById('equipmentDetails');
+            deptSelect.value = '';
+            vehicleInput.value = '';
+            vehicleInput.disabled = true;
+            vehicleInput.placeholder = "กรุณาเลือกหน่วยงานก่อน";
+            eqDiv.classList.add('hidden');
+            
+            document.querySelector('input[name="pmType"][value="online"]').checked = true;
+            togglePmType('online');
+            
+            window.uploadedImages = [];
+            renderImagePreview();
+            
+            updateDashboard();
+            renderTickets();
+            renderHistory();
+            
+            setTimeout(() => switchView('history'), 1500);
+        }
+
+        // --- TICKET MANAGEMENT ---
+        function renderTickets() {
+            const filteredTickets = getFilteredTickets();
+            const tbody = document.getElementById('tickets-table-body');
+            const emptyState = document.getElementById('tickets-empty');
+            
+            const openTickets = window.tickets.filter(t => t.status !== 'Resolved').length;
+            const badge = document.getElementById('nav-badge');
+            if(openTickets > 0) {
+                badge.innerText = openTickets;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            if(filteredTickets.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            tbody.innerHTML = filteredTickets.map((t) => {
+                const issuesList = t.issues ? t.issues : (t.issue ? [t.issue] : []);
+                const issuesHTML = issuesList.map(iss => `<div class="text-xs bg-red-50 text-red-700 px-2 py-1.5 rounded mb-1 border border-red-100 whitespace-normal leading-relaxed">${iss}</div>`).join('');
+                
+                return `
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="p-4 font-medium text-slate-900">${t.id}</td>
+                    <td class="p-4">${t.date}</td>
+                    <td class="p-4"><span class="bg-blue-50 text-blue-700 px-2 py-1 rounded text-xs border border-blue-100 whitespace-nowrap">${t.department}</span></td>
+                    <td class="p-4"><span class="bg-slate-200 px-2 py-1 rounded text-xs font-bold text-slate-700">${t.vehicleId}</span></td>
+                    <td class="p-4">${issuesHTML}</td>
+                    <td class="p-4 text-center">
+                        <select onchange="updateTicketStatus('${t.id}', this.value)" class="text-sm border ${
+                            t.status === 'Open' ? 'border-red-300 text-red-700 bg-red-50' : 
+                            t.status === 'In Progress' ? 'border-amber-300 text-amber-700 bg-amber-50' : 'border-green-300 text-green-700 bg-green-50'
+                        } rounded p-1.5 outline-none font-medium text-center">
+                            <option value="Open" ${t.status === 'Open' ? 'selected' : ''}>รอดำเนินการ</option>
+                            <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>กำลังซ่อม</option>
+                            <option value="Resolved" ${t.status === 'Resolved' ? 'selected' : ''}>เสร็จสิ้น</option>
+                        </select>
+                    </td>
+                    <td class="p-4 text-center">
+                        ${t.status !== 'Resolved' ? `
+                        <button onclick="jumpToOnsitePM('${t.department}', '${t.vehicleId}')" class="text-xs bg-blue-100 hover:bg-blue-200 text-blue-700 py-2 px-3 rounded-lg font-bold transition-colors shadow-sm flex items-center gap-1 mx-auto">
+                            <span>📝</span> ตรวจหน้างาน
+                        </button>
+                        ` : '<span class="text-slate-400 text-xs">- เรียบร้อย -</span>'}
+                    </td>
+                </tr>
+            `}).join('');
+        }
+
+        function updateTicketStatus(id, newStatus) {
+            const t = window.tickets.find(tk => tk.id === id);
+            if (t) {
+                t.status = newStatus;
+                localStorage.setItem('fleet_tickets', JSON.stringify(window.tickets));
+                updateDashboard();
+                renderTickets();
+                if(window.cloudHooks && window.cloudHooks.saveTicket) window.cloudHooks.saveTicket(t);
+                showToast('อัปเดตสถานะงานซ่อมเรียบร้อย', 'success');
+            }
+        }
+
+        // --- APPOINTMENTS LOGIC ---
+        function toggleAppointmentForm() {
+            const form = document.getElementById('appointment-form-container');
+            form.classList.toggle('hidden');
+        }
+
+        function handleAppointmentSubmit(e) {
+            e.preventDefault();
+            const date = document.getElementById('aptDate').value;
+            const time = document.getElementById('aptTime').value;
+            const department = document.getElementById('aptDepartment').value;
+            const vehicleId = document.getElementById('aptVehicleId').value || '-';
+            const technician = document.getElementById('aptTechnician').value;
+            const description = document.getElementById('aptDescription').value;
+
+            const apt = {
+                id: 'APT-' + Date.now().toString().slice(-5),
+                date, time, department, vehicleId, technician, description,
+                status: 'Scheduled' 
+            };
+
+            window.appointments.push(apt);
+            window.appointments.sort((a,b) => new Date(`${b.date}T${b.time}`) - new Date(`${a.date}T${a.time}`));
+            localStorage.setItem('fleet_appointments', JSON.stringify(window.appointments));
+
+            if(window.cloudHooks && window.cloudHooks.saveAppointment) window.cloudHooks.saveAppointment(apt);
+
+            showToast('บันทึกแผนงานนัดหมายเรียบร้อย', 'success');
+            document.getElementById('appointmentForm').reset();
+            toggleAppointmentForm();
+            renderAppointments();
+        }
+
+        function renderAppointments() {
+            const filteredApt = getFilteredAppointments();
+            const tbody = document.getElementById('appointments-table-body');
+            const emptyState = document.getElementById('appointments-empty');
+
+            if(filteredApt.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            tbody.innerHTML = filteredApt.map((apt) => {
+                let statusColor = 'bg-blue-50 text-blue-700 border-blue-200';
+                if(apt.status === 'Completed') statusColor = 'bg-green-50 text-green-700 border-green-200';
+                if(apt.status === 'Cancelled') statusColor = 'bg-red-50 text-red-700 border-red-200';
+
+                return `
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="p-4">
+                        <div class="font-bold text-slate-800">${apt.date}</div>
+                        <div class="text-xs font-semibold text-slate-500 mt-0.5">เวลา: ${apt.time} น.</div>
+                    </td>
+                    <td class="p-4"><span class="bg-blue-50 text-blue-700 px-2 py-1 rounded text-xs border border-blue-100 whitespace-nowrap">${apt.department}</span></td>
+                    <td class="p-4"><span class="bg-slate-200 px-2 py-1 rounded text-xs font-bold text-slate-700">${apt.vehicleId}</span></td>
+                    <td class="p-4 text-slate-700 font-medium">${apt.description}</td>
+                    <td class="p-4 flex items-center gap-2 font-medium">
+                        <span class="text-lg">👷</span> <span>${apt.technician}</span>
+                    </td>
+                    <td class="p-4 text-center">
+                        <select onchange="updateAppointmentStatus('${apt.id}', this.value)" class="text-xs border rounded p-1.5 outline-none font-bold text-center ${statusColor}">
+                            <option value="Scheduled" ${apt.status === 'Scheduled' ? 'selected' : ''}>รอเข้างาน</option>
+                            <option value="Completed" ${apt.status === 'Completed' ? 'selected' : ''}>เสร็จสิ้น</option>
+                            <option value="Cancelled" ${apt.status === 'Cancelled' ? 'selected' : ''}>ยกเลิก</option>
+                        </select>
+                    </td>
+                    <td class="p-4 text-center">
+                        <button onclick="deleteAppointment('${apt.id}')" class="text-red-400 hover:text-red-600 transition-colors bg-red-50 hover:bg-red-100 p-2 rounded-lg" title="ลบนัดหมาย">🗑️</button>
+                    </td>
+                </tr>
+                `;
+            }).join('');
+        }
+
+        function updateAppointmentStatus(id, newStatus) {
+            const apt = window.appointments.find(a => a.id === id);
+            if(apt) {
+                apt.status = newStatus;
+                localStorage.setItem('fleet_appointments', JSON.stringify(window.appointments));
+                renderAppointments();
+                if(window.cloudHooks && window.cloudHooks.saveAppointment) window.cloudHooks.saveAppointment(apt);
+                showToast('อัปเดตสถานะนัดหมายเรียบร้อย', 'success');
+            }
+        }
+
+        function deleteAppointment(id) {
+            if(confirm('คุณแน่ใจหรือไม่ว่าต้องการลบรายการนัดหมายนี้?')) {
+                window.appointments = window.appointments.filter(a => a.id !== id);
+                localStorage.setItem('fleet_appointments', JSON.stringify(window.appointments));
+                renderAppointments();
+                if(window.cloudHooks && window.cloudHooks.deleteAppointment) window.cloudHooks.deleteAppointment(id);
+                showToast('ลบนัดหมายเรียบร้อย', 'success');
+            }
+        }
+
+        // --- HISTORY & IMAGES ---
+        function renderHistory() {
+            const filteredPM = getFilteredPM();
+            const tbody = document.getElementById('history-table-body');
+            const emptyState = document.getElementById('history-empty');
+            
+            if(filteredPM.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            tbody.innerHTML = filteredPM.map(pm => `
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="p-4">${pm.date}</td>
+                    <td class="p-4">
+                        <span class="px-2 py-1 rounded text-xs font-bold ${pm.type === 'Online' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}">
+                            ${pm.type === 'Online' ? '💻 Online' : '👷 Onsite'}
+                        </span>
+                    </td>
+                    <td class="p-4"><span class="bg-blue-50 text-blue-700 px-2 py-1 rounded text-xs border border-blue-100 whitespace-nowrap">${pm.department || '-'}</span></td>
+                    <td class="p-4"><span class="bg-slate-200 px-2 py-1 rounded text-xs font-bold text-slate-700">${pm.vehicleId}</span></td>
+                    <td class="p-4">${pm.inspector}</td>
+                    <td class="p-4">
+                        <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${pm.status === 'Pass' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}">
+                            ${pm.status === 'Pass' ? '✅ ผ่าน' : '❌ พบปัญหา ('+pm.failedItems.length+')'}
+                        </span>
+                    </td>
+                    <td class="p-4 text-slate-500 text-xs max-w-xs truncate" title="${pm.note || '-'}">${pm.note || '-'}</td>
+                    <td class="p-4 text-center">
+                        ${pm.images && pm.images.length > 0 ? `
+                        <button onclick="openImageModal('${pm.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 py-1.5 px-3 rounded-lg text-xs font-bold transition-colors shadow-sm inline-flex items-center gap-1 border border-slate-200">
+                            📸 ดูรูป (${pm.images.length})
+                        </button>
+                        ` : '-'}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function handleImageSelect(event) {
+            const files = event.target.files;
+            if (!files.length) return;
+            if (window.uploadedImages.length + files.length > 10) {
+                showToast('สามารถอัปโหลดได้สูงสุด 10 รูปเท่านั้น', 'error');
+                return;
+            }
+            Array.from(files).forEach(file => {
+                if (window.uploadedImages.length >= 10) return;
+                compressImage(file, 800, 0.6, (base64) => {
+                    window.uploadedImages.push(base64);
+                    renderImagePreview();
+                });
+            });
+            event.target.value = '';
+        }
+
+        function compressImage(file, maxWidth, quality, callback) {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = function(event) {
+                const img = new Image();
+                img.src = event.target.result;
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+                    if (width > maxWidth) {
+                        height = Math.round(height * (maxWidth / width));
+                        width = maxWidth;
+                    }
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    callback(canvas.toDataURL('image/jpeg', quality));
+                }
+            };
+        }
+
+        function renderImagePreview() {
+            const grid = document.getElementById('image-preview-grid');
+            const count = document.getElementById('image-count');
+            count.innerText = `${window.uploadedImages.length} / 10 รูป (ระบบจะบีบอัดขนาดไฟล์อัตโนมัติ)`;
+            grid.innerHTML = window.uploadedImages.map((src, index) => `
+                <div class="relative group aspect-square rounded-xl border border-slate-200 overflow-hidden bg-slate-100 shadow-sm">
+                    <img src="${src}" class="w-full h-full object-cover">
+                    <button type="button" onclick="removeImage(${index})" class="absolute top-1 right-1 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs shadow hover:bg-red-600 transition-colors">&times;</button>
+                </div>
+            `).join('');
+        }
+
+        function removeImage(index) {
+            window.uploadedImages.splice(index, 1);
+            renderImagePreview();
+        }
+
+        function openImageModal(pmId) {
+            const pm = window.pmHistory.find(p => p.id === pmId);
+            if (!pm || !pm.images || pm.images.length === 0) return;
+            const grid = document.getElementById('modal-image-grid');
+            grid.innerHTML = pm.images.map(src => `
+                <div class="rounded-xl overflow-hidden shadow-md bg-white border border-slate-200">
+                    <a href="${src}" target="_blank" title="คลิกเพื่อดูรูปขนาดเต็ม">
+                        <img src="${src}" class="w-full h-full object-contain cursor-zoom-in hover:opacity-90 transition-opacity">
+                    </a>
+                </div>
+            `).join('');
+            document.getElementById('imageModal').classList.remove('hidden');
+        }
+
+        function closeImageModal() {
+            document.getElementById('imageModal').classList.add('hidden');
+        }
+
+        // --- DASHBOARD & EXPORTS ---
+        function updateDashboard() {
+            const fPM = getFilteredPM();
+            const fTickets = getFilteredTickets();
+
+            document.getElementById('kpi-total-pm').innerText = fPM.length;
+            document.getElementById('kpi-pass').innerText = fPM.filter(pm => pm.status === 'Pass').length;
+            document.getElementById('kpi-fail').innerText = fPM.filter(pm => pm.status === 'Fail').length;
+            
+            const resolvedTickets = fTickets.filter(t => t.status === 'Resolved').length;
+            document.getElementById('kpi-resolved').innerText = resolvedTickets;
+
+            const openT = fTickets.filter(t => t.status === 'Open').length;
+            const progT = fTickets.filter(t => t.status === 'In Progress').length;
+            
+            const ctxStatus = document.getElementById('ticketStatusChart');
+            if(window.charts.statusChart) window.charts.statusChart.destroy();
+            
+            if(fTickets.length > 0) {
+                window.charts.statusChart = new Chart(ctxStatus, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['รอดำเนินการ', 'กำลังซ่อม', 'เสร็จสิ้น'],
+                        datasets: [{
+                            data: [openT, progT, resolvedTickets],
+                            backgroundColor: ['#ef4444', '#f59e0b', '#22c55e'],
+                            borderWidth: 0, hoverOffset: 4
+                        }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, cutout: '70%' }
+                });
+            } else {
+                window.charts.statusChart = new Chart(ctxStatus, {
+                    type: 'doughnut',
+                    data: { labels: ['ไม่มีข้อมูล'], datasets: [{ data: [1], backgroundColor: ['#e2e8f0'] }] },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { tooltip:{enabled:false}, legend: { display: false } } }
+                });
+            }
+
+            const issueCounts = {};
+            fTickets.forEach(t => {
+                const issuesArray = t.issues ? t.issues : (t.issue ? [t.issue] : []);
+                issuesArray.forEach(iss => {
+                    if (!iss) return;
+                    const baseIss = iss.split(' (หมายเหตุ:')[0];
+                    const shortName = baseIss.split('.')[1] ? baseIss.split('.')[1].trim() : baseIss;
+                    issueCounts[shortName] = (issueCounts[shortName] || 0) + 1;
+                });
+            });
+            const sortedIssues = Object.entries(issueCounts).sort((a,b)=>b[1]-a[1]).slice(0,5); 
+            
+            const ctxIssues = document.getElementById('pmIssuesChart');
+            if(window.charts.issueChart) window.charts.issueChart.destroy();
+
+            if(sortedIssues.length > 0) {
+                window.charts.issueChart = new Chart(ctxIssues, {
+                    type: 'bar',
+                    data: {
+                        labels: sortedIssues.map(i => i[0].length > 15 ? i[0].substring(0,15)+'...' : i[0]),
+                        datasets: [{ label: 'จำนวนที่พบปัญหา (ครั้ง)', data: sortedIssues.map(i => i[1]), backgroundColor: '#3b82f6', borderRadius: 4 }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false } } } }
+                });
+            } else {
+                window.charts.issueChart = new Chart(ctxIssues, {
+                    type: 'bar',
+                    data: { labels: ['ไม่มีข้อมูล'], datasets: [{ data: [0], backgroundColor: '#e2e8f0' }] },
+                    options: { responsive: true, maintainAspectRatio: false, scales: {y:{display:false}, x:{display:false}}, plugins: { legend: { display: false } } }
+                });
+            }
+        }
+
+        function exportTicketsCSV() {
+            const filteredTickets = getFilteredTickets();
+            if (filteredTickets.length === 0) { showToast('ไม่มีข้อมูลสำหรับ Export', 'error'); return; }
+            const csvData = filteredTickets.map(t => {
+                return {
+                    'รหัสแจ้งซ่อม': t.id, 'วันที่': t.date, 'หน่วยงาน': t.department, 'ทะเบียนรถ': t.vehicleId,
+                    'รายการปัญหาที่พบ': (t.issues || [t.issue]).join(' | '),
+                    'สถานะ': t.status === 'Open' ? 'รอดำเนินการ' : (t.status === 'In Progress' ? 'กำลังซ่อม' : 'เสร็จสิ้น')
+                };
+            });
+            downloadCSV(csvData, 'Tickets_Export');
+        }
+
+        function exportDashboardCSV() {
+            const filteredPM = getFilteredPM();
+            if (filteredPM.length === 0) { showToast('ไม่มีข้อมูลประวัติ PM สำหรับ Export', 'error'); return; }
+            const csvData = filteredPM.map(pm => {
+                return {
+                    'วันที่ตรวจ': pm.date, 'ประเภทการตรวจ': pm.type === 'Online' ? 'Online (IT)' : 'Onsite (ช่าง)',
+                    'หน่วยงาน': pm.department || '-', 'ทะเบียนรถ': pm.vehicleId, 'ผู้ตรวจสอบ': pm.inspector,
+                    'ผลประเมิน': pm.status === 'Pass' ? 'ผ่าน' : 'พบปัญหา',
+                    'รายการที่พบปัญหา': pm.failedItems ? pm.failedItems.join(' | ') : '-', 'หมายเหตุเพิ่มเติม': pm.note || '-'
+                };
+            });
+            downloadCSV(csvData, 'PM_Overview_Export');
+        }
+
+        function downloadCSV(csvData, prefix) {
+            const csv = Papa.unparse(csvData);
+            const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            const deptName = window.currentDeptFilter === 'all' ? 'All_Departments' : window.currentDeptFilter.replace(/[^a-zA-Z0-9ก-๙]/g, "_");
+            link.setAttribute('download', `${prefix}_${deptName}_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast('Export ไฟล์ CSV สำเร็จ', 'success');
+        }
+
+        function printHistory() {
+            const filteredPM = getFilteredPM();
+            if (filteredPM.length === 0) { showToast('ไม่มีข้อมูลสำหรับพิมพ์', 'error'); return; }
+            let printWindow = window.open('', '_blank');
+            const deptName = window.currentDeptFilter === 'all' ? 'ทุกหน่วยงาน' : window.currentDeptFilter;
+            let html = `
+            <!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>รายงานประวัติ PM</title>
+            <style>body{font-family:'Kanit',sans-serif;padding:20px} h2{text-align:center} table{width:100%;border-collapse:collapse;margin-top:20px;font-size:12px} th,td{border:1px solid #ddd;padding:8px} th{background-color:#f8fafc} .pass{color:#16a34a} .fail{color:#dc2626}</style></head>
+            <body><h2>รายงานประวัติการบำรุงรักษา (PM History)</h2><div style="text-align:center;margin-bottom:20px">หน่วยงาน: ${deptName}</div>
+            <table><thead><tr><th>วันที่</th><th>ประเภท</th><th>หน่วยงาน</th><th>ทะเบียนรถ</th><th>ผู้ตรวจ</th><th>ผลประเมิน</th><th>ปัญหาที่พบ / หมายเหตุ</th></tr></thead><tbody>`;
+            filteredPM.forEach(pm => {
+                html += `<tr><td>${pm.date}</td><td>${pm.type}</td><td>${pm.department || '-'}</td><td><strong>${pm.vehicleId}</strong></td><td>${pm.inspector}</td><td class="${pm.status==='Pass'?'pass':'fail'}">${pm.status==='Pass'?'ผ่าน':'พบปัญหา'}</td><td>${(pm.failedItems||[]).join('<br>')}${pm.note?'<br><em>หมายเหตุ: '+pm.note+'</em>':''}</td></tr>`;
+            });
+            // ใช้ string ต่อกันป้องกัน HTML Parser อ่านผิดพลาด
+            html += `</tbody></table><scr`+`ipt>setTimeout(()=>{window.print();window.close();},500);</scr`+`ipt></body></html>`;
+            printWindow.document.write(html);
+            printWindow.document.close();
+        }
+
+        // --- UTILS ---
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').innerText = message;
+            document.getElementById('toast-icon').innerText = type === 'success' ? '✅' : '⚠️';
+            if(type === 'success') { toast.classList.replace('border-red-500', 'border-green-500'); } 
+            else { toast.classList.replace('border-green-500', 'border-red-500'); }
+            toast.classList.remove('translate-x-full');
+            setTimeout(() => { toast.classList.add('translate-x-full'); }, 4000);
+        }
+
+        function clearData() {
+            if(confirm('คุณแน่ใจหรือไม่ว่าต้องการลบข้อมูลประวัติ การนัดหมาย และใบแจ้งซ่อมทั้งหมด? (ข้อมูล Master Data จะไม่ถูกลบ)')) {
+                localStorage.removeItem('fleet_pm_history');
+                localStorage.removeItem('fleet_tickets');
+                localStorage.removeItem('fleet_appointments');
+                window.pmHistory = []; window.tickets = []; window.appointments = [];
+                if(window.cloudHooks && window.cloudHooks.clearAll) window.cloudHooks.clearAll();
+                updateDashboard(); renderTickets(); renderAppointments(); renderHistory();
+                showToast('ลบข้อมูลเรียบร้อย', 'success');
+            }
+        }
+
+        // --- GOOGLE SHEETS CLOUD DATABASE (APPS SCRIPT) ---
+        window.cloudHooks = {
+            savePM: (data) => postToCloud('savePM', data),
+            saveTicket: (data) => postToCloud('saveTicket', data),
+            saveAppointment: (data) => postToCloud('saveAppointment', data),
+            deleteAppointment: (id) => postToCloud('deleteAppointment', {id: id}),
+            clearAll: () => postToCloud('clearAll', {})
+        };
+
+        function postToCloud(action, data) {
+            const url = localStorage.getItem('fleet_apps_script_url');
+            if (!url) return;
+            fetch(url, {
+                method: 'POST',
+                body: JSON.stringify({ action: action, data: data }),
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+            }).catch(e => console.error("Cloud Save Error:", e));
+        }
+
+        async function syncCloudData() {
+            const url = localStorage.getItem('fleet_apps_script_url');
+            if (!url) return;
+            showToast('กำลังโหลดประวัติจาก Google Sheets...', 'success');
+            try {
+                const res = await fetch(url + "?action=getAll");
+                const data = await res.json();
+                
+                if (data.pmHistory) window.pmHistory = data.pmHistory;
+                if (data.tickets) window.tickets = data.tickets;
+                if (data.appointments) window.appointments = data.appointments;
+
+                localStorage.setItem('fleet_pm_history', JSON.stringify(window.pmHistory));
+                localStorage.setItem('fleet_tickets', JSON.stringify(window.tickets));
+                localStorage.setItem('fleet_appointments', JSON.stringify(window.appointments));
+
+                updateDashboard(); renderTickets(); renderAppointments(); renderHistory();
+                showToast('อัปเดตข้อมูลจาก Google Sheets สำเร็จ!', 'success');
+            } catch(e) {
+                console.error(e);
+                showToast('ดึงข้อมูล Cloud ไม่สำเร็จ (ใช้ข้อมูลในเครื่องแทน)', 'error');
+            }
+        }
+
+        function saveAppsScriptUrl() {
+            const url = document.getElementById('appsScriptUrl').value.trim();
+            if(url) {
+                localStorage.setItem('fleet_apps_script_url', url);
+                checkConnectionStatus(true);
+                syncCloudData();
+            } else {
+                localStorage.removeItem('fleet_apps_script_url');
+                checkConnectionStatus(false);
+                showToast('ยกเลิกการเชื่อมต่อออนไลน์แล้ว', 'success');
+            }
+        }
+
+        function checkConnectionStatus(isOnline) {
+            const statusIndicator = document.getElementById('connection-status');
+            if(isOnline) {
+                statusIndicator.innerHTML = '<span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span></span> ระบบออนไลน์ (Google Sheets)';
+                statusIndicator.classList.remove('text-amber-500');
+                statusIndicator.classList.add('text-green-500');
+            } else {
+                statusIndicator.innerHTML = '<span class="relative flex h-2 w-2"><span class="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span></span> ระบบออฟไลน์ (Local Storage)';
+                statusIndicator.classList.add('text-amber-500');
+                statusIndicator.classList.remove('text-green-500');
+            }
+        }
+    </script>
+</body>
+</html>
